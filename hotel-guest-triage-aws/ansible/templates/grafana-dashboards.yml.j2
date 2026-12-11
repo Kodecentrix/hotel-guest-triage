@@ -1,0 +1,8 @@
+# Managed by Ansible. Loads every dashboard JSON in /var/lib/grafana/dashboards.
+apiVersion: 1
+providers:
+  - name: default
+    folder: Hotel triage
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

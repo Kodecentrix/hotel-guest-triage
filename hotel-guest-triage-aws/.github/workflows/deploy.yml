@@ -1,0 +1,145 @@
+# Continuous Delivery: runs when a pull request is merged to main.
+#
+#   build        build ONE arm64 image, tag it with the commit SHA, push to ECR
+#                (and mirror it to OCI Container Registry when configured)
+#   scan gate    wait for the ECR scan, stop if any CRITICAL vulnerability
+#   deploy-dev   terraform apply to dev -> smoke test -> routing accuracy gate
+#   deploy-prod  waits for a human approval (GitHub environment "production"),
+#                then deploys the SAME image to prod -> smoke test
+#
+# The approval step makes this Continuous DELIVERY. Remove it and it becomes
+# Continuous DEPLOYMENT. Know the difference for interviews.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token exchanged with AWS
+
+# Never run two deployments at the same time. Queue them instead of cancelling.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  IMAGE_TAG: ${{ github.sha }}
+  TF_VAR_staff_email: ${{ vars.STAFF_EMAIL }}
+  TF_VAR_alarm_email: ${{ vars.ALARM_EMAIL }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: dev # the deploy role only trusts jobs in the dev or production environments
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Second registry on Oracle Cloud: the same image, so the app is not locked to AWS.
+      # Skipped until you set the OCIR_REGISTRY variable and the OCIR secrets.
+      # Trade-off: OCIR needs an auth token (a long lived secret). It belongs to a user
+      # whose only permission is pushing to this one compartment's repositories.
+      - name: Sign in to OCI Container Registry
+        if: vars.OCIR_REGISTRY != ''
+        run: echo "${{ secrets.OCIR_AUTH_TOKEN }}" | docker login "${{ vars.OCIR_REGISTRY }}" -u "${{ secrets.OCIR_USERNAME }}" --password-stdin
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build once, push to ECR (and OCIR if configured)
+        run: |
+          TAGS="-t ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${IMAGE_TAG}"
+          if [ -n "${{ vars.OCIR_REGISTRY }}" ]; then
+            TAGS="$TAGS -t ${{ vars.OCIR_REGISTRY }}/${{ vars.OCIR_REPOSITORY }}:${IMAGE_TAG}"
+          fi
+          docker buildx build --platform linux/arm64 --provenance=false $TAGS --push app
+
+      - name: Vulnerability gate
+        run: ./scripts/ecr_scan_gate.sh "${{ vars.ECR_REPOSITORY }}" "${IMAGE_TAG}"
+
+  deploy-dev:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dev
+    defaults:
+      run:
+        working-directory: terraform/aws/live
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.11"
+          terraform_wrapper: false # so "terraform output -raw" prints clean values
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=live/dev/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="use_lockfile=true"
+
+      # wait_for_steady_state in the ECS services means this step only succeeds
+      # if the new version became healthy. A rollback makes it fail.
+      - name: Apply
+        run: terraform apply -input=false -auto-approve -lock-timeout=5m -var-file=envs/common.tfvars -var-file=envs/dev.tfvars -var="image_tag=${IMAGE_TAG}"
+
+      - name: Smoke test
+        run: ../../../scripts/smoke_test.sh "$(terraform output -raw api_url)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Quality gate: if the new version routes refunds to the bot, it never reaches prod.
+      - name: Routing accuracy gate
+        run: python ../../../tests/routing/evaluate.py --api-url "$(terraform output -raw api_url)" --min-recall 0.98
+
+  deploy-prod:
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: production # configure "Required reviewers" on this environment in GitHub
+    defaults:
+      run:
+        working-directory: terraform/aws/live
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.11"
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=live/prod/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="use_lockfile=true"
+
+      # Same IMAGE_TAG as dev: the exact artifact that passed the gates is promoted.
+      - name: Apply (blue/green with automatic rollback)
+        run: terraform apply -input=false -auto-approve -lock-timeout=5m -var-file=envs/common.tfvars -var-file=envs/prod.tfvars -var="image_tag=${IMAGE_TAG}"
+
+      - name: Smoke test
+        run: ../../../scripts/smoke_test.sh "$(terraform output -raw api_url)"

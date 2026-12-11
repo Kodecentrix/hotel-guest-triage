@@ -1,0 +1,9 @@
+# Copy to group_vars/monitor/vars.yml. Ansible loads every file in group_vars/monitor/ automatically.
+# The API URL comes from: terraform -chdir=terraform/aws/live output -raw api_url
+triage_api_url: "http://hotel-triage-prod-alb-123456.us-east-1.elb.amazonaws.com"
+
+# Never put the real password here in plain text. Create an encrypted vault file:
+#   ansible-vault create group_vars/monitor/vault.yml
+# and inside it write:
+#   vault_grafana_admin_password: "a long random password"
+# Then run the playbook with --ask-vault-pass.

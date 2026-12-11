@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (git ignored).
+tenancy_ocid       = "ocid1.tenancy.oc1..aaaa..."
+region             = "uk-london-1"
+admin_cidr         = "102.89.10.20/32" # your IP: curl -s https://checkip.amazonaws.com
+ssh_public_key     = "ssh-ed25519 AAAA... you@laptop"
+backup_par_expires = "2027-06-30T00:00:00Z"

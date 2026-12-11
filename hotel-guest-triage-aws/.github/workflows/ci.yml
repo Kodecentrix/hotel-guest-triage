@@ -1,0 +1,126 @@
+# Continuous Integration: runs on every pull request.
+# Goal: catch problems BEFORE merge. Nothing here changes AWS.
+#
+#   app-tests       unit tests for the API and worker
+#   image-build     the Dockerfile builds for arm64 (the platform Fargate runs)
+#   terraform-check fmt + validate for bootstrap, AWS and Oracle Cloud
+#   ansible-lint    syntax check and lint for the Oracle monitoring playbook
+#   security-scan   Checkov on Terraform and the Dockerfile
+#   plan            terraform plan for dev and prod with a READ ONLY role, shown in the job summary
+#
+# Supply chain note: actions are pinned to major versions here for readability.
+# In production, pin every third party action to a full commit SHA.
+
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  app-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r app/requirements-dev.txt
+      - run: pytest -q app/tests
+
+  image-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build for linux/arm64 (no push)
+        run: docker buildx build --platform linux/arm64 -t triage:ci app
+
+  terraform-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.11"
+      - name: Format
+        run: terraform fmt -check -recursive
+      - name: Validate bootstrap
+        working-directory: bootstrap
+        run: terraform init -backend=false -input=false && terraform validate
+      - name: Validate live
+        working-directory: terraform/aws/live
+        run: terraform init -backend=false -input=false && terraform validate
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install checkov
+      # --soft-fail while you learn to read findings. Production: remove it, then fix
+      # or explicitly justify (skip with a comment) every finding.
+      - name: Scan Terraform
+        run: checkov -d bootstrap -d terraform --framework terraform --compact --soft-fail
+      - name: Scan Ansible
+        run: checkov -d ansible --framework ansible --compact --soft-fail
+      - name: Scan Dockerfile
+        run: checkov -d app --framework dockerfile --compact --soft-fail
+
+  plan:
+    needs: [terraform-check]
+    runs-on: ubuntu-latest
+    # Forked PRs cannot get OIDC tokens for your account, so skip them.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write # needed to request the OIDC token
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, prod]
+    env:
+      TF_VAR_staff_email: ${{ vars.STAFF_EMAIL }}
+      TF_VAR_alarm_email: ${{ vars.ALARM_EMAIL }}
+    defaults:
+      run:
+        working-directory: terraform/aws/live
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.11"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=live/${{ matrix.env }}/terraform.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="use_lockfile=true"
+      - name: Plan
+        # image_tag = this PR's commit. The image does not exist yet; that is fine for a plan.
+        run: |
+          terraform plan -input=false -no-color -lock-timeout=2m \
+            -var-file=envs/common.tfvars -var-file=envs/${{ matrix.env }}.tfvars \
+            -var="image_tag=${{ github.event.pull_request.head.sha }}" \
+            -out=tfplan
+          {
+            echo "### terraform plan: ${{ matrix.env }}"
+            echo '```'
+            terraform show -no-color tfplan | tail -n 200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

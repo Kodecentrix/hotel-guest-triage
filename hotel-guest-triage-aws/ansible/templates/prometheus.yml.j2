@@ -1,0 +1,23 @@
+# Managed by Ansible.
+# Every 30 seconds, ask the blackbox exporter to call the AWS API from here (Oracle Cloud)
+# and record whether it answered, how fast, and the TLS certificate expiry if HTTPS.
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: triage-api-from-oci
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - "{{ api_url }}/health"
+        labels:
+          vantage_point: oracle-cloud
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

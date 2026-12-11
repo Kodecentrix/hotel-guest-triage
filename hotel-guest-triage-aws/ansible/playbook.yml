@@ -1,0 +1,158 @@
+# Configures the Oracle Cloud monitoring VM. Run from your laptop:
+#   ansible-playbook -i inventory.ini playbook.yml
+#
+# Idempotent: run it again and it only changes what is different. That is the whole
+# point of configuration management: the server's state is described in code, not
+# in your memory of what you typed over SSH.
+#
+# What it sets up:
+#   1. Basic hardening: updates, automatic security patches, no SSH passwords, host firewall
+#   2. Docker
+#   3. Prometheus + blackbox exporter + Grafana, probing the AWS API from OUTSIDE AWS
+
+- name: Outside-in monitoring on Oracle Cloud
+  hosts: monitor
+  become: true
+
+  vars:
+    stack_dir: /opt/triage-monitor
+    # Set these in group_vars/monitor/vars.yml (copy the example). The password goes in group_vars/monitor/vault.yml (Ansible Vault).
+    api_url: "{{ triage_api_url }}"
+    grafana_admin_password: "{{ vault_grafana_admin_password }}"
+
+  handlers:
+    - name: Restart ssh
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+
+    - name: Save iptables
+      ansible.builtin.command: netfilter-persistent save
+      changed_when: true
+
+    - name: Restart monitoring stack
+      ansible.builtin.command: docker compose up -d --force-recreate
+      args:
+        chdir: "{{ stack_dir }}"
+      changed_when: true
+
+  tasks:
+    # ------------------------------------------------------------ hardening
+    - name: Update all packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        cache_valid_time: 3600
+
+    - name: Install base packages
+      ansible.builtin.apt:
+        name: [unattended-upgrades, iptables-persistent, ca-certificates, curl]
+        state: present
+
+    - name: Turn on automatic security updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        mode: "0644"
+
+    - name: SSH keys only, no passwords, no root login
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-hardening.conf
+        content: |
+          PasswordAuthentication no
+          PermitRootLogin no
+          KbdInteractiveAuthentication no
+        mode: "0644"
+      notify: Restart ssh
+
+    # Oracle's Ubuntu images ship with host iptables rules that REJECT everything except SSH.
+    # The cloud security list allowing port 3000 is not enough on its own: a classic
+    # "I opened the port but it still does not work" problem. Two firewalls, both must allow it.
+    - name: Allow Grafana (3000) through the host firewall
+      ansible.builtin.iptables:
+        chain: INPUT
+        protocol: tcp
+        destination_port: "3000"
+        ctstate: NEW
+        jump: ACCEPT
+        action: insert
+        comment: grafana
+      notify: Save iptables
+
+    # ------------------------------------------------------------ docker
+    - name: Add Docker's signing key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Add Docker's apt repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [arch={{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}
+          signed-by=/etc/apt/keyrings/docker.asc]
+          https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable
+        state: present
+        filename: docker
+
+    - name: Install Docker Engine and the compose plugin
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+        state: present
+        update_cache: true
+
+    - name: Docker starts on boot
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    # ------------------------------------------------------------ monitoring stack
+    - name: Create stack folders
+      ansible.builtin.file:
+        path: "{{ stack_dir }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - ""
+        - grafana/provisioning/datasources
+        - grafana/provisioning/dashboards
+        - grafana/dashboards
+
+    - name: Write the stack configuration
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ stack_dir }}/{{ item.dest }}"
+        mode: "{{ item.mode | default('0644') }}"
+      loop:
+        - { src: docker-compose.yml.j2, dest: docker-compose.yml }
+        - { src: prometheus.yml.j2, dest: prometheus.yml }
+        - { src: blackbox.yml.j2, dest: blackbox.yml }
+        - { src: grafana-datasource.yml.j2, dest: grafana/provisioning/datasources/prometheus.yml }
+        - { src: grafana-dashboards.yml.j2, dest: grafana/provisioning/dashboards/default.yml }
+        - { src: .env.j2, dest: .env, mode: "0600" }
+      notify: Restart monitoring stack
+
+    - name: Copy the uptime dashboard
+      ansible.builtin.copy:
+        src: files/uptime-dashboard.json
+        dest: "{{ stack_dir }}/grafana/dashboards/uptime.json"
+        mode: "0644"
+      notify: Restart monitoring stack
+
+    - name: Start the monitoring stack
+      ansible.builtin.command: docker compose up -d
+      args:
+        chdir: "{{ stack_dir }}"
+      register: compose_up
+      changed_when: "'Started' in compose_up.stderr or 'Created' in compose_up.stderr"
+
+    - name: Check Grafana answers locally
+      ansible.builtin.uri:
+        url: http://localhost:3000/api/health
+      register: grafana_health
+      retries: 10
+      delay: 6
+      until: grafana_health.status == 200
