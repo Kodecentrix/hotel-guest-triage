@@ -14,15 +14,15 @@
 name: ci
 
 on:
-  push:
+  pull-request:
     branches: [main]
 
 permissions:
   contents: read
 
-# concurrency:
-#   group: ci-${{ github.event.pull_request.number }}
-#   cancel-in-progress: true
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   app-tests:
