@@ -11,12 +11,13 @@ variable "project" {
 }
 
 variable "github_repository" {
-  description = "GitHub repository in owner/name form, for example benita-oswald/hotel-guest-triage-aws."
+  description = "GitHub repository in owner/name form. Used to create the OIDC provider and IAM roles."
   type        = string
+  default     = "thankgodntemcloud/hotel-guest-triage"
 }
 
 variable "create_github_oidc_provider" {
   description = "Set to false if your account already has the GitHub OIDC provider (only one is allowed per account)."
   type        = bool
-  default     = true
+  default     = false
 }
