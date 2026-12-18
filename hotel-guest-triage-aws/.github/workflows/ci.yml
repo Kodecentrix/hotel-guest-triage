@@ -118,6 +118,7 @@ jobs:
             -var-file=envs/common.tfvars -var-file=envs/${{ matrix.env }}.tfvars \
             -var="image_tag=${{ github.event.pull_request.head.sha }}" \
             -out=tfplan
+            
           {
             echo "### terraform plan: ${{ matrix.env }}"
             echo '```'
