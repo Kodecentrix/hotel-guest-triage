@@ -1,9 +1,9 @@
 # GitHub Actions talks to AWS with OIDC: short lived credentials, no stored access keys.
-#
+
 # How it works: GitHub signs a token that says "I am repo X, running for pull request /
 # environment Y". AWS checks the signature and the trust policy conditions below,
 # then hands back temporary credentials for that one job.
-#
+
 #   plan role    pull requests only. Read only, plus writing the state lock file.
 #   deploy role  only jobs running in the GitHub environments "dev" or "production".
 

@@ -25,16 +25,19 @@ variable "image_tag" {
 
 variable "staff_email" {
   type = string
+  default = "ogochukwujacinta@18@gmail.com, harrietokuofu1@gmail.com, thankgodntem@yahoo.com, benita.uj@gmail.com"
 }
 
 variable "alarm_email" {
   type = string
+  default = "ogochukwujacinta@18@gmail.com"
 }
 
 # ---- network and edge
 
 variable "vpc_cidr" {
   type = string
+
 }
 
 variable "enable_nat_gateway" {
@@ -50,6 +53,7 @@ variable "certificate_arn" {
 
 variable "enable_waf" {
   type = bool
+  default = true
 }
 
 variable "waf_rate_limit" {
@@ -79,10 +83,12 @@ variable "confidence_threshold" {
 
 variable "api_min_tasks" {
   type = number
+  default = 1
 }
 
 variable "api_max_tasks" {
   type = number
+  default = 5
 }
 
 variable "worker_min_tasks" {
