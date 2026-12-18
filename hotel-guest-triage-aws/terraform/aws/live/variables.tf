@@ -25,10 +25,12 @@ variable "image_tag" {
 
 variable "staff_email" {
   type = string
+  default = "teegeentem@gmail.com"
 }
 
 variable "alarm_email" {
   type = string
+  default = "teegeentem@gmail.com"
 }
 
 # ---- network and edge
