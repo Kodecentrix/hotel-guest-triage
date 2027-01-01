@@ -1,0 +1,15 @@
+# Adds the guest frontend to the existing local stack without editing docker-compose.yml.
+#
+# Run from the repo root (hotel-guest-triage-aws/):
+#   docker compose -f docker-compose.yml -f frontend/compose.frontend.yml up --build
+# Then open http://localhost:8080
+#
+# Paths here are relative to the repo root, because Compose resolves them from the first file.
+
+services:
+  frontend:
+    build: ./frontend
+    depends_on: [api]
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports: ["8080:8080"]

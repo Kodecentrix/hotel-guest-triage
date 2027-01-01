@@ -3,6 +3,7 @@
 #
 #   app-tests       unit tests for the API and worker
 #   image-build     the Dockerfile builds for arm64 (the platform Fargate runs)
+#   frontend-build  the guest frontend image builds and its nginx config is valid
 #   terraform-check fmt + validate for bootstrap, AWS and Oracle Cloud
 #   ansible-lint    syntax check and lint for the Oracle monitoring playbook
 #   security-scan   Checkov on Terraform and the Dockerfile
@@ -52,6 +53,16 @@ jobs:
       - name: Build for linux/arm64 (no push)
         run: docker buildx build --platform linux/arm64 -t triage:ci app
 
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the guest frontend image
+        run: docker build -t triage-frontend:ci frontend
+      - name: Check the nginx config
+        # 127.0.0.1 so the test does not need a real api host to resolve.
+        run: docker run --rm -e API_UPSTREAM=http://127.0.0.1:8000 triage-frontend:ci nginx -t
+
   terraform-check:
     runs-on: ubuntu-latest
     steps:
@@ -97,8 +108,8 @@ jobs:
         run: checkov -d bootstrap -d terraform --framework terraform --compact --soft-fail
       - name: Scan Ansible
         run: checkov -d ansible --framework ansible --compact --soft-fail
-      - name: Scan Dockerfile
-        run: checkov -d app --framework dockerfile --compact --soft-fail
+      - name: Scan Dockerfiles
+        run: checkov -d app -d frontend --framework dockerfile --compact --soft-fail
 
   plan:
     needs: [terraform-check]

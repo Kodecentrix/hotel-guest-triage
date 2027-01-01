@@ -1,6 +1,7 @@
 # Everyday commands. Read each target before you run it: know what it does.
 #   make test                         unit tests
 #   make up                           run everything locally with docker compose
+#   make up-frontend                  same, plus the guest frontend on http://localhost:8080
 #   make push TAG=v1                  build arm64 image and push to ECR (first deploy, before CI exists)
 #   make plan  ENV=dev TAG=v1         terraform plan for an environment
 #   make apply ENV=dev TAG=v1         terraform apply for an environment
@@ -18,7 +19,7 @@ REGISTRY    = $(ACCOUNT_ID).dkr.ecr.$(REGION).amazonaws.com
 IMAGE       = $(REGISTRY)/$(PROJECT)-app:$(TAG)
 TF          = terraform -chdir=terraform/aws/live
 
-.PHONY: test up down push init plan apply destroy smoke oci monitor
+.PHONY: test up up-frontend down push init plan apply destroy smoke oci monitor
 
 test:
 	pip install -q -r app/requirements-dev.txt
@@ -27,8 +28,11 @@ test:
 up:
 	docker compose up --build
 
+up-frontend:
+	docker compose -f docker-compose.yml -f frontend/compose.frontend.yml up --build
+
 down:
-	docker compose down
+	docker compose -f docker-compose.yml -f frontend/compose.frontend.yml down
 
 push:
 	aws ecr get-login-password --region $(REGION) | docker login --username AWS --password-stdin $(REGISTRY)

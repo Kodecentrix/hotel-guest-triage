@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kodecentrix Hotel &amp; Suites: guest assistance</title>
+  <meta name="description" content="Send a request to the Kodecentrix front desk and follow its progress.">
+  <meta name="theme-color" content="#0f4c5c">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#request-form">Skip to the request form</a>
+
+  <header class="masthead">
+    <div class="masthead-inner">
+      <p class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M6 22h20M8 22a8 8 0 0 1 16 0M16 11v-2M14 9h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span>Kodecentrix Hotel &amp; Suites</span>
+      </p>
+      <p class="service-state" id="service-state" data-state="checking" role="status">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="service-state-text">Checking the assistant…</span>
+      </p>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="intro" aria-labelledby="intro-title">
+      <h1 id="intro-title">How can we help with your stay?</h1>
+      <p class="lede">
+        Ask a question or tell us what you need. Common questions get an answer in seconds.
+        Anything about refunds, bookings, complaints or special requests goes straight to the front desk.
+      </p>
+    </section>
+
+    <section class="panel compose" aria-labelledby="compose-title">
+      <h2 id="compose-title" class="panel-title">New request</h2>
+
+      <form id="request-form" novalidate>
+        <div class="row">
+          <div class="field">
+            <label for="guest_name">Your name</label>
+            <input id="guest_name" name="guest_name" type="text" maxlength="80" autocomplete="name" placeholder="Adaeze Okafor">
+          </div>
+          <div class="field field-room">
+            <label for="room">Room</label>
+            <input id="room" name="room" type="text" maxlength="10" inputmode="numeric" autocomplete="off" placeholder="204">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="message">Your message</label>
+            <span class="counter" id="counter" aria-live="polite">0 / 1000</span>
+          </div>
+          <textarea id="message" name="message" maxlength="1000" rows="5" required
+                    aria-describedby="message-hint message-error"
+                    placeholder="For example: What time is breakfast?"></textarea>
+          <p class="hint" id="message-hint">Please don't include card numbers or passwords.</p>
+          <p class="field-error" id="message-error" hidden></p>
+        </div>
+
+        <fieldset class="topics">
+          <legend>Or start with a common question</legend>
+          <div class="topic-list" id="topic-list">
+            <button type="button" class="topic" data-text="What time is breakfast served?">Breakfast</button>
+            <button type="button" class="topic" data-text="What is the Wi-Fi password?">Wi-Fi</button>
+            <button type="button" class="topic" data-text="What time is check out?">Check out</button>
+            <button type="button" class="topic" data-text="What time does the pool close?">Pool and gym</button>
+            <button type="button" class="topic" data-text="Is there parking for guests?">Parking</button>
+            <button type="button" class="topic" data-text="How do I book the airport shuttle?">Airport shuttle</button>
+            <button type="button" class="topic" data-text="What are the room service hours?">Room service</button>
+          </div>
+        </fieldset>
+
+        <button type="submit" class="send" id="send-button">Send request</button>
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section class="panel tracker" id="tracker" aria-labelledby="tracker-title" hidden>
+      <h2 id="tracker-title" class="panel-title">Your request</h2>
+
+      <div class="tag" id="tag">
+        <div class="tag-hole" aria-hidden="true"></div>
+        <div class="tag-body">
+          <p class="tag-label">Request code</p>
+          <p class="tag-code" id="tag-code">--------</p>
+          <p class="tag-meta" id="tag-meta"></p>
+        </div>
+        <button type="button" class="copy" id="copy-code" aria-label="Copy request code">Copy</button>
+      </div>
+
+      <ol class="steps" id="steps" aria-label="Progress">
+        <li data-step="sent"><span class="step-name">Sent</span><span class="step-note">We have your message</span></li>
+        <li data-step="working"><span class="step-name">Being read</span><span class="step-note">Our assistant is checking it</span></li>
+        <li data-step="done"><span class="step-name" id="done-name">Reply</span><span class="step-note" id="done-note">You'll see it here</span></li>
+      </ol>
+
+      <div class="reply" id="reply" aria-live="polite" hidden>
+        <p class="reply-from" id="reply-from"></p>
+        <p class="reply-text" id="reply-text"></p>
+      </div>
+
+      <div class="waiting" id="waiting" hidden>
+        <p id="waiting-text">This is taking longer than usual. Your request is safe, and you can check again or call the front desk on 9.</p>
+        <button type="button" class="secondary" id="check-again">Check again</button>
+      </div>
+
+      <button type="button" class="link-button" id="new-request">Send another request</button>
+    </section>
+
+    <section class="panel history" aria-labelledby="history-title">
+      <div class="history-head">
+        <h2 id="history-title" class="panel-title">Earlier requests</h2>
+        <button type="button" class="link-button" id="clear-history" hidden>Clear</button>
+      </div>
+      <p class="history-empty" id="history-empty">Requests you send from this device will appear here, so you can come back to a reply.</p>
+      <ul class="history-list" id="history-list"></ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Need help right now? Dial <strong>9</strong> from your room phone for the front desk, open 24 hours.</p>
+  </footer>
+</body>
+</html>
